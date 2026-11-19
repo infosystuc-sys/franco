@@ -94,7 +94,9 @@ function CargaDeCompra() {
 
   // ── Encabezado
   const [supplierId, setSupplierId] = React.useState('');
-  const [altaOcasional, setAltaOcasional] = React.useState(false);
+  // Alta de un proveedor sin salir de la carga: habitual (queda en el
+  // listado de Proveedores) u ocasional (una compra suelta).
+  const [altaProveedor, setAltaProveedor] = React.useState<null | 'habitual' | 'ocasional'>(null);
   // Nota de crédito: la factura que acredita y si la acredita entera o en
   // parte. Desde la ficha de una factura se llega con ?acredita=<id>.
   const [searchParams] = useSearchParams();
@@ -421,19 +423,30 @@ function CargaDeCompra() {
             )}
             {suppliers.length === 0 && (
               <span className="mt-1 block text-[12px] font-normal normal-case text-danger">
-                No hay proveedores activos. Cargá uno en Proveedores.
+                No hay proveedores activos. Cargá uno con "Proveedor nuevo".
               </span>
             )}
-            {/* Una compra suelta (la estación de servicio de la ruta): se da de
-                alta como ocasional y no ensucia el listado de Proveedores. */}
-            {!isArticles && !supplierId && (
-              <button
-                type="button"
-                onClick={() => setAltaOcasional(true)}
-                className="mt-1 block text-[12px] font-semibold normal-case text-accent-deep hover:underline"
-              >
-                + No está en la lista: cargarlo como proveedor ocasional
-              </button>
+            {!supplierId && (
+              <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => setAltaProveedor('habitual')}
+                  className="text-[12px] font-semibold normal-case text-accent-deep hover:underline"
+                >
+                  + Proveedor nuevo
+                </button>
+                {/* Una compra suelta (la estación de servicio de la ruta): se da de
+                    alta como ocasional y no ensucia el listado de Proveedores. */}
+                {!isArticles && (
+                  <button
+                    type="button"
+                    onClick={() => setAltaProveedor('ocasional')}
+                    className="text-[12px] font-semibold normal-case text-accent-deep hover:underline"
+                  >
+                    + Proveedor ocasional (compra suelta)
+                  </button>
+                )}
+              </span>
             )}
           </label>
 
@@ -789,15 +802,19 @@ function CargaDeCompra() {
           onClose={() => setShowPicker(false)}
         />
       )}
-      {altaOcasional && (
+      {altaProveedor && (
         <SupplierModal
           supplier={null}
-          inicial={{ occasional: true, purchaseCondition: 'CONTADO', paymentTermsDays: 0 }}
-          onClose={() => setAltaOcasional(false)}
+          inicial={
+            altaProveedor === 'ocasional'
+              ? { occasional: true, purchaseCondition: 'CONTADO', paymentTermsDays: 0 }
+              : undefined
+          }
+          onClose={() => setAltaProveedor(null)}
           onSaved={(created) => {
             setSuppliers((current) => [...current, created]);
             setSupplierId(created.id);
-            setAltaOcasional(false);
+            setAltaProveedor(null);
           }}
         />
       )}

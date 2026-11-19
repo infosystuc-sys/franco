@@ -222,6 +222,15 @@ async function ventasConTipo(p: ReportParams): Promise<Record<string, unknown>[]
   return filas.map((f) => ({ ...f, tipo: tipoDeVenta(f.comprobante) }));
 }
 
+/**
+ * Los libros IVA llevan solo comprobantes A y B: los X (y cualquier otra
+ * letra) no van a los libros. La letra es la última palabra de "tipo"
+ * ("FACTURA A", "NOTA DE CREDITO B").
+ */
+function soloLetrasFiscales(filas: any[]): any[] {
+  return filas.filter((f) => /\s[AB]$/.test(String(f.tipo ?? '').trim()));
+}
+
 /** Compras del período, comprobante por comprobante (del Libro IVA Compras). */
 async function comprasDelPeriodo(p: ReportParams): Promise<Record<string, unknown>[]> {
   const filas = await callReport('report_vat_purchases', periodArgs(p));
@@ -639,9 +648,8 @@ export const REPORTS: ReportDefinition[] = [
     id: 'libro-iva-ventas',
     area: 'IMPOSITIVO',
     name: 'Libro IVA Ventas',
-    description: 'Comprobantes emitidos en el período, con neto e IVA discriminados por comprobante.',
+    description: 'Comprobantes A y B emitidos en el período, con neto e IVA discriminados por comprobante.',
     usesPeriod: true,
-    filtraPorTipo: true,
     columns: [
       { key: 'issue_date', label: 'Fecha', format: 'date', width: 12 },
       { key: 'tipo', label: 'Tipo', width: 14 },
@@ -653,17 +661,15 @@ export const REPORTS: ReportDefinition[] = [
       { key: 'iva', label: 'IVA', format: 'money', total: true, width: 14 },
       { key: 'total', label: 'Total', format: 'money', total: true, width: 14 },
     ],
-    run: (p) => callReport('report_vat_sales', periodArgs(p)),
+    run: async (p) => soloLetrasFiscales(await callReport('report_vat_sales', periodArgs(p))),
   },
   {
     id: 'libro-iva-compras',
     area: 'IMPOSITIVO',
     name: 'Libro IVA Compras',
     description:
-      'Comprobantes recibidos en el período. Las notas de crédito figuran con todos sus importes en negativo. ' +
-      'Los comprobantes X se filtran por letra.',
+      'Comprobantes A y B recibidos en el período. Las notas de crédito figuran con todos sus importes en negativo.',
     usesPeriod: true,
-    filtraPorTipo: true,
     columns: [
       { key: 'issue_date', label: 'Fecha', format: 'date', width: 12 },
       { key: 'tipo', label: 'Tipo', width: 18 },
@@ -678,7 +684,7 @@ export const REPORTS: ReportDefinition[] = [
       { key: 'percepciones', label: 'Percepciones', format: 'money', total: true, width: 14 },
       { key: 'total', label: 'Total', format: 'money', total: true, width: 14 },
     ],
-    run: (p) => callReport('report_vat_purchases', periodArgs(p)),
+    run: async (p) => soloLetrasFiscales(await callReport('report_vat_purchases', periodArgs(p))),
   },
   {
     id: 'retenciones-sufridas',
