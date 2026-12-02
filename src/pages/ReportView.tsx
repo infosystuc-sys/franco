@@ -129,11 +129,13 @@ export function ReportView() {
   }, [rows, report]);
 
   // Qué letras y clases hay en lo consultado: "FACTURA A" → clase FACTURA,
-  // letra A. A y B se ofrecen siempre, aunque el período no tenga ninguna:
-  // así se ve que hay 0 en vez de que falte el botón. Cada una con su cantidad.
+  // letra A. A y B, facturas y notas de crédito se ofrecen siempre, aunque el
+  // período no tenga ninguna: así se ve que hay 0 en vez de que falte el
+  // botón (con solo facturas, el filtro de comprobante desaparecía). Cada una
+  // con su cantidad.
   const tiposPresentes = React.useMemo(() => {
     const ls = new Map<string, number>([['A', 0], ['B', 0]]);
-    const cs = new Map<string, number>([['FACTURA', 0]]);
+    const cs = new Map<string, number>([['FACTURA', 0], ['NOTA DE CREDITO', 0]]);
     for (const r of rows ?? []) {
       const { clase, letra } = partirTipo(r.tipo);
       if (letra) ls.set(letra, (ls.get(letra) ?? 0) + 1);
