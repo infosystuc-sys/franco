@@ -151,7 +151,11 @@ export const MENU_CATEGORIES: MenuCategory[] = [
       },
       {
         color: 'padrones',
-        cards: [{ icon: Factory, label: 'Proveedores', path: '/proveedores', newPath: '/proveedores?nuevo=1', adminOnly: true }],
+        cards: [
+          { icon: Factory, label: 'Proveedores', path: '/proveedores', newPath: '/proveedores?nuevo=1', adminOnly: true },
+          // La misma tarjeta que en Impuestos: es donde se la busca al cargar una compra.
+          { icon: ClipboardList, label: 'Conceptos de gasto', path: '/conceptos', adminOnly: true },
+        ],
       },
       {
         color: 'informes',

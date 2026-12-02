@@ -9,6 +9,7 @@ import { AccionesDeCampo, Button, PageHeader, Panel, SectionHeader } from '@/src
 import { labelClass, inputClass } from '@/src/components/FiscalFields';
 import { PurchaseArticlePicker } from '@/src/components/PurchaseArticlePicker';
 import { PurchaseItemRow } from '@/src/components/purchase/PurchaseItemRow';
+import { ConceptoNuevoModal } from '@/src/components/purchase/ConceptoNuevoModal';
 import { PurchaseTaxRow } from '@/src/components/purchase/PurchaseTaxRow';
 import { PurchaseTotalsSummary } from '@/src/components/purchase/PurchaseTotalsSummary';
 import { SupplierModal } from '@/src/components/SupplierModal';
@@ -292,6 +293,7 @@ export function PurchaseAIReview() {
   const [attachmentUrl, setAttachmentUrl] = React.useState<string | null>(null);
   const [suppliers, setSuppliers] = React.useState<Supplier[]>([]);
   const [concepts, setConcepts] = React.useState<ExpenseConcept[]>([]);
+  const [altaConcepto, setAltaConcepto] = React.useState(false);
   const [articles, setArticles] = React.useState<Article[]>([]);
   const [rates, setRates] = React.useState<TaxRate[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -748,6 +750,18 @@ export function PurchaseAIReview() {
 
   function addConceptLine() {
     setLines((current) => [...current, { ...EMPTY_LINE, vatRateId: defaultVatRateId() }]);
+  }
+
+  // El concepto recién creado va al primer renglón que todavía no tiene uno;
+  // si están todos completos, abre un renglón nuevo con él.
+  function conceptoCreado(concept: ExpenseConcept) {
+    setConcepts((current) => [...current, concept].sort((a, b) => a.name.localeCompare(b.name, 'es')));
+    setLines((current) => {
+      const libre = current.findIndex((l) => !l.conceptId);
+      if (libre >= 0) return current.map((l, i) => (i === libre ? { ...l, conceptId: concept.id } : l));
+      return [...current, { ...EMPTY_LINE, vatRateId: defaultVatRateId(), conceptId: concept.id }];
+    });
+    setAltaConcepto(false);
   }
 
   function addArticle(article: Article) {
@@ -1276,9 +1290,14 @@ Registralo desde Pagos.`
             // En conceptos también hace falta: si la IA se comió uno de cinco
             // fletes, sin este botón la única salida era descartar y rehacer
             // todo a mano.
-            <Button type="button" variant="ghost" onClick={addConceptLine} className="px-3">
-              <Plus size={16} /> Agregar renglón
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="ghost" onClick={() => setAltaConcepto(true)} className="px-3">
+                <Plus size={16} /> Concepto nuevo
+              </Button>
+              <Button type="button" variant="ghost" onClick={addConceptLine} className="px-3">
+                <Plus size={16} /> Agregar renglón
+              </Button>
+            </div>
           )}
         />
         {unmatchedArticleLines > 0 && (
@@ -1540,6 +1559,9 @@ Registralo desde Pagos.`
             else if (typeof pendiente === 'number') void altaDesdeRenglon(pendiente, created.id);
           }}
         />
+      )}
+      {altaConcepto && (
+        <ConceptoNuevoModal onClose={() => setAltaConcepto(false)} onSaved={conceptoCreado} />
       )}
     </div>
   );
