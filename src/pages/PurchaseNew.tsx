@@ -6,6 +6,8 @@ import { useAuth } from '@/src/lib/auth';
 import { Button, PageHeader, Panel, SectionHeader } from '@/src/components/ui';
 import { labelClass, inputClass } from '@/src/components/FiscalFields';
 import { PurchaseArticlePicker } from '@/src/components/PurchaseArticlePicker';
+import { fetchPaymentMethods, type PaymentMethod } from '@/src/lib/paymentMethods';
+import { describePaymentOrderError, fetchOpenPurchaseDocs, savePaymentOrder } from '@/src/lib/paymentOrders';
 import { PurchaseItemRow } from '@/src/components/purchase/PurchaseItemRow';
 import { ConceptoNuevoModal } from '@/src/components/purchase/ConceptoNuevoModal';
 import { PurchaseTaxRow } from '@/src/components/purchase/PurchaseTaxRow';
@@ -121,6 +123,12 @@ function CargaDeCompra() {
   const [receivedDate, setReceivedDate] = React.useState(todayLocal());
   const [dueDate, setDueDate] = React.useState('');
   const [dueDateTouched, setDueDateTouched] = React.useState(false);
+  // Condición de compra: la de la ficha del proveedor, que se puede cambiar
+  // para esta compra. En contado, al guardar se registra la orden de pago con
+  // el medio elegido (igual que en la carga con IA).
+  const [condicion, setCondicion] = React.useState<'CONTADO' | 'CUENTA_CORRIENTE'>('CUENTA_CORRIENTE');
+  const [medioDePagoId, setMedioDePagoId] = React.useState('');
+  const [mediosDePago, setMediosDePago] = React.useState<PaymentMethod[]>([]);
   // Solo se pregunta en NC y ND: la factura de artículos siempre mueve stock.
   const [movesStock, setMovesStock] = React.useState(false);
 
@@ -184,9 +192,33 @@ function CargaDeCompra() {
   }, [docType, isArticles]);
 
   React.useEffect(() => {
+    fetchPaymentMethods(true)
+      .then((medios) => {
+        // La cartera de cheques no paga sola: un cheque se endosa desde Pagos.
+        const usables = medios.filter((m) => m.kind !== 'CARTERA_CHEQUES');
+        setMediosDePago(usables);
+        const efectivo = usables.find((m) => m.kind === 'EFECTIVO');
+        setMedioDePagoId((actual) => actual || (efectivo?.id ?? ''));
+      })
+      .catch((err) => setError(getErrorMessage(err)));
+  }, []);
+
+  React.useEffect(() => {
+    if (supplier) setCondicion(supplier.purchaseCondition);
+  }, [supplier?.id]);
+
+  // La nota de crédito no se paga: no tiene condición de compra.
+  const esContado = condicion === 'CONTADO' && docType !== 'NOTA_CREDITO';
+
+  React.useEffect(() => {
+    // Contado: vence el mismo día del comprobante.
+    if (esContado) {
+      setDueDate(issueDate);
+      return;
+    }
     if (dueDateTouched || !supplier || !issueDate) return;
     setDueDate(proposeDueDate(issueDate, supplier.paymentTermsDays));
-  }, [supplier, issueDate, dueDateTouched]);
+  }, [supplier, issueDate, dueDateTouched, esContado]);
 
   const totals = React.useMemo(
     () => computePurchaseTotals(lines, footTaxes, Number(generalDiscount) || 0, vatRates),
@@ -310,6 +342,7 @@ function CargaDeCompra() {
   const canSave =
     encabezadoCompleto &&
     (!esNC || !!creditsInvoiceId) &&
+    (!esContado || !!medioDePagoId) &&
     (esNCTotal ||
       (lines.length > 0 && !missingVat && !missingDescription && totals.total > 0)) &&
     !saving;
@@ -367,6 +400,27 @@ function CargaDeCompra() {
         lines,
         footTaxes
       );
+      // Contado: se paga en el mismo acto. La compra ya quedó guardada, así
+      // que si el pago falla se avisa y se sigue: se puede pagar desde Pagos.
+      if (esContado) {
+        try {
+          const pendiente = (await fetchOpenPurchaseDocs(supplierId)).find((d) => d.id === saved.id)?.pending ?? 0;
+          if (pendiente > 0) {
+            await savePaymentOrder(
+              { supplierId, paymentDate: issueDate, notes: `Pago de contado de ${saved.fullNumber}` },
+              [{ purchaseInvoiceId: saved.id, amount: pendiente }],
+              [{ kind: 'MEDIO_PAGO', amount: pendiente, paymentMethodId: medioDePagoId }]
+            );
+          }
+        } catch (err) {
+          window.alert(
+            `La compra ${saved.fullNumber} se guardó, pero no se pudo registrar el pago de contado: ` +
+              `${describePaymentOrderError(getErrorMessage(err))}
+
+Registralo desde Pagos.`
+          );
+        }
+      }
       navigate('/compras');
     } catch (err) {
       setError(describePurchaseError(getErrorMessage(err)));
@@ -538,10 +592,48 @@ function CargaDeCompra() {
             />
           </label>
 
+          {!esNC && (
+            <label className={cn(labelClass, 'sm:col-span-2')}>
+              Condición de compra
+              <select
+                value={condicion}
+                onChange={(e) => setCondicion(e.target.value as 'CONTADO' | 'CUENTA_CORRIENTE')}
+                className={inputClass}
+              >
+                <option value="CONTADO">Contado</option>
+                <option value="CUENTA_CORRIENTE">Cuenta corriente</option>
+              </select>
+              <span className="mt-1 block text-[12px] font-normal normal-case text-text-soft">
+                {esContado
+                  ? 'Al guardar se registra el pago con el medio elegido.'
+                  : 'Queda en la cuenta del proveedor para pagar desde Pagos.'}
+              </span>
+            </label>
+          )}
+          {esContado && (
+            <label className={cn(labelClass, 'sm:col-span-2')}>
+              Pagado con
+              <select
+                value={medioDePagoId}
+                onChange={(e) => setMedioDePagoId(e.target.value)}
+                className={cn(inputClass, !medioDePagoId && 'field-required')}
+              >
+                <option value="">Elegí un medio…</option>
+                {mediosDePago.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+              {mediosDePago.length === 0 && (
+                <span className="mt-1 block text-[12px] font-normal normal-case text-danger">
+                  No hay medios de pago activos. Cargá uno desde Medios de pago.
+                </span>
+              )}
+            </label>
+          )}
+
           <label className={cn(labelClass, 'sm:col-span-2')}>
             Vencimiento *
             <input
               type="date" value={dueDate}
+              disabled={esContado}
               onChange={(e) => {
                 setDueDate(e.target.value);
                 setDueDateTouched(true);
@@ -549,7 +641,9 @@ function CargaDeCompra() {
               className={cn(inputClass, !dueDate && 'field-required')}
             />
             <span className="mt-1 block text-[12px] font-normal normal-case text-text-soft">
-              {dueDateTouched
+              {esContado
+                ? 'Contado: vence el mismo día.'
+                : dueDateTouched
                 ? 'Cargado a mano.'
                 : supplier
                   ? `Propuesto por el plazo del proveedor (${supplier.paymentTermsDays} días).`
