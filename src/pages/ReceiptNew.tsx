@@ -13,6 +13,7 @@ import { fetchBanks, type Bank } from '@/src/lib/banks';
 import { fetchChecks, type ThirdPartyCheck } from '@/src/lib/checks';
 import { BankCombobox } from '@/src/components/BankCombobox';
 import { CheckDraftModal, type CheckDraft } from '@/src/components/CheckDraftModal';
+import { ChequesCargadosModal } from '@/src/components/ChequesCargadosModal';
 import {
   autoAllocate,
   CHANGE_KIND_LABELS,
@@ -27,6 +28,8 @@ import {
   type OpenInvoice,
   type ReceiptValueKind,
   type ValueInput,
+  fetchChequesDelRecibo,
+  type ChequeCargado,
 } from '@/src/lib/receipts';
 import { ClienteCombobox } from '@/src/components/ClienteCombobox';
 import { PaymentMethodModal } from '@/src/pages/PaymentMethods';
@@ -69,6 +72,7 @@ const compactFieldClass =
 export function ReceiptNew() {
   const { role } = useAuth();
   const navigate = useNavigate();
+  const [chequesCargados, setChequesCargados] = React.useState<{ cheques: ChequeCargado[]; destino: string } | null>(null);
   const [searchParams] = useSearchParams();
 
   const [customers, setCustomers] = React.useState<Customer[]>([]);
@@ -439,6 +443,13 @@ export function ReceiptNew() {
           ? changes.map(({ key: _key, ...c }) => ({ ...c, amount: Number(c.amount) || 0 }))
           : undefined
       );
+      // Si entraron cheques, se muestra el número interno de cada uno antes
+      // de salir: es el que se anota en el papel.
+      const cheques = await fetchChequesDelRecibo(saved.id);
+      if (cheques.length > 0) {
+        setChequesCargados({ cheques, destino: '/cobranzas' });
+        return;
+      }
       navigate('/cobranzas');
     } catch (err) {
       setError(describeReceiptError(getErrorMessage(err)));
@@ -761,6 +772,14 @@ export function ReceiptNew() {
           ))}
         </ul>
       </Panel>
+
+      {chequesCargados && (
+        <ChequesCargadosModal
+          titulo="Recibo guardado"
+          cheques={chequesCargados.cheques}
+          onClose={() => navigate(chequesCargados.destino)}
+        />
+      )}
 
       {checkModalOpen && (
         <CheckDraftModal

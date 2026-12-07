@@ -392,6 +392,36 @@ export async function saveReceipt(
   return { id: row.receipt_id, fullNumber: row.receipt_full_number };
 }
 
+export interface ChequeCargado {
+  numeroInterno: number | null;
+  number: string;
+  bankName: string;
+  amount: number;
+}
+
+/**
+ * Los cheques que entraron con un recibo, con el número interno que recibieron.
+ * El recibo ya está guardado cuando se llama: si la consulta falla no se corta
+ * nada, simplemente no se muestran.
+ */
+export async function fetchChequesDelRecibo(receiptId: string): Promise<ChequeCargado[]> {
+  const { data, error } = await supabase
+    .from('receipt_values')
+    .select('amount, check:third_party_checks(number, bank_name, numero_interno)')
+    .eq('receipt_id', receiptId)
+    .not('check_id', 'is', null);
+  if (error || !data) return [];
+  return (data as any[])
+    .filter((r) => r.check)
+    .map((r) => ({
+      numeroInterno: r.check.numero_interno ?? null,
+      number: r.check.number,
+      bankName: r.check.bank_name,
+      amount: Number(r.amount),
+    }))
+    .sort((a, b) => (a.numeroInterno ?? 0) - (b.numeroInterno ?? 0));
+}
+
 export async function voidReceipt(id: string, reason: string): Promise<void> {
   const { error } = await supabase.rpc('void_receipt', { p_receipt_id: id, p_reason: reason });
   if (error) throw error;

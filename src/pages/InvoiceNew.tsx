@@ -45,9 +45,10 @@ import {
   type WorkOrderItemInput,
 } from '@/src/lib/workOrders';
 import { fetchPaymentMethods, type PaymentMethod } from '@/src/lib/paymentMethods';
-import { describeReceiptError, saveReceipt } from '@/src/lib/receipts';
+import { describeReceiptError, fetchChequesDelRecibo, saveReceipt, type ChequeCargado } from '@/src/lib/receipts';
 import { fetchBanks, type Bank } from '@/src/lib/banks';
 import { CheckDraftModal, type CheckDraft } from '@/src/components/CheckDraftModal';
+import { ChequesCargadosModal } from '@/src/components/ChequesCargadosModal';
 import { CustomerModal } from '@/src/components/CustomerModal';
 import { ClienteCombobox } from '@/src/components/ClienteCombobox';
 import { SelectorDeSector, sectorPorDefecto } from '@/src/components/SelectorDeSector';
@@ -195,6 +196,7 @@ export function InvoiceNew() {
   const { role } = useAuth();
   const { otNumber } = useParams();
   const navigate = useNavigate();
+  const [chequesCargados, setChequesCargados] = React.useState<{ cheques: ChequeCargado[]; destino: string } | null>(null);
 
   const [order, setOrder] = React.useState<WorkOrderDetail | null>(null);
   const [company, setCompany] = React.useState<CompanySettings | null>(null);
@@ -557,11 +559,17 @@ export function InvoiceNew() {
       );
       if (recibo) {
         try {
-          await saveReceipt(
+          const guardado = await saveReceipt(
             { customerId: order.customer.id, receiptDate: toDateString(new Date()), notes: recibo.notas },
             [{ invoiceId: issued.id, amount: recibo.monto }],
             recibo.valores
           );
+          // El número interno de los cheques se ve acá, no en el listado.
+          const cheques = await fetchChequesDelRecibo(guardado.id);
+          if (cheques.length > 0) {
+            setChequesCargados({ cheques, destino: '/facturas' });
+            return;
+          }
         } catch (receiptErr) {
           window.alert(
             `La factura ${issued.fullNumber} se emitió, pero ` +
@@ -915,6 +923,14 @@ export function InvoiceNew() {
                 : actual
             );
           }}
+        />
+      )}
+
+      {chequesCargados && (
+        <ChequesCargadosModal
+          titulo="Cobro registrado"
+          cheques={chequesCargados.cheques}
+          onClose={() => navigate(chequesCargados.destino)}
         />
       )}
 
