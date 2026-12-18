@@ -59,6 +59,9 @@ export function Checks() {
   const [aviso, setAviso] = React.useState<string | null>(
     (location.state as { aviso?: string } | null)?.aviso ?? null
   );
+  // Cheques tildados para depositar o acreditar de una vez.
+  const [seleccion, setSeleccion] = React.useState<Set<string>>(() => new Set());
+  const [lote, setLote] = React.useState<{ accion: AccionEnLote; cheques: ThirdPartyCheck[] } | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -70,6 +73,12 @@ export function Checks() {
       ]);
       setChecks(c);
       setBanks(m.filter((method) => method.kind === 'BANCO'));
+      // Un cheque que cambió de estado (o desapareció) deja de estar tildado
+      // si ya no admite ninguna acción en lote.
+      setSeleccion((previa) => {
+        const vigentes = new Set(c.filter((ch) => seLeAplicaLote(ch.status)).map((ch) => ch.id));
+        return new Set([...previa].filter((id) => vigentes.has(id)));
+      });
     } catch (err) {
       setError(describeCheckError(getErrorMessage(err)));
     } finally {
@@ -146,6 +155,31 @@ export function Checks() {
     };
   }, [checks]);
 
+  const elegidos = React.useMemo(() => checks.filter((c) => seleccion.has(c.id)), [checks, seleccion]);
+  const paraDepositar = elegidos.filter((c) => canDeposit(c.status));
+  const paraAcreditar = elegidos.filter((c) => canCredit(c.status));
+  // El tilde del encabezado alcanza a los que se ven con el filtro actual.
+  const tildables = ordenados.filter((c) => seLeAplicaLote(c.status));
+  const todosTildados = tildables.length > 0 && tildables.every((c) => seleccion.has(c.id));
+
+  function alternarCheque(id: string) {
+    setSeleccion((previa) => {
+      const nueva = new Set(previa);
+      if (nueva.has(id)) nueva.delete(id);
+      else nueva.add(id);
+      return nueva;
+    });
+  }
+
+  function alternarTodos() {
+    setSeleccion((previa) => {
+      const nueva = new Set(previa);
+      if (todosTildados) tildables.forEach((c) => nueva.delete(c.id));
+      else tildables.forEach((c) => nueva.add(c.id));
+      return nueva;
+    });
+  }
+
   if (role !== 'admin') return <Navigate to="/" replace />;
 
   async function run(action: () => Promise<unknown>) {
@@ -162,33 +196,53 @@ export function Checks() {
     }
   }
 
-  function handleDeposit(check: ThirdPartyCheck) {
-    if (banks.length === 0) {
+  /** Abre la confirmación para depositar o acreditar uno o varios cheques. */
+  function abrirLote(accion: AccionEnLote, cheques: ThirdPartyCheck[]) {
+    if (cheques.length === 0) return;
+    if (accion === 'DEPOSITAR' && banks.length === 0) {
       setError('No hay ninguna cuenta bancaria cargada. Creala en Medios de pago con el tipo Banco.');
       return;
     }
-    const list = banks.map((b, i) => `${i + 1}. ${b.name}`).join('\n');
-    const answer = window.prompt(
-      `Depositar el cheque ${check.number} de ${check.bankName} por $ ${formatMoney(check.amount)}.\n\n` +
-        `El depósito no mueve plata todavía: el valor sigue en cartera hasta que el banco acredite.\n\n` +
-        `¿En qué cuenta?\n${list}\n\nEscribí el número:`
-    );
-    if (answer === null) return;
-    const bank = banks[Number(answer) - 1];
-    if (!bank) {
-      setError('No elegiste una cuenta válida.');
-      return;
-    }
-    run(() => depositCheck(check.id, bank.id, todayLocal()));
+    setError(null);
+    setAviso(null);
+    setLote({ accion, cheques });
   }
 
-  function handleCredit(check: ThirdPartyCheck) {
-    const ok = window.confirm(
-      `Acreditar el cheque ${check.number} por $ ${formatMoney(check.amount)}.\n\n` +
-        `Acá sí entra la plata: sale de la cartera y entra en ${check.depositedToName ?? 'el banco'}.`
+  /**
+   * Los cheques se procesan de a uno con las mismas funciones de la base que
+   * la acción individual: si uno falla (otro usuario lo movió, por ejemplo)
+   * los demás quedan hechos y se avisa cuál no.
+   */
+  async function confirmarLote(accion: AccionEnLote, cheques: ThirdPartyCheck[], fecha: string, bancoId: string) {
+    const fallidos: string[] = [];
+    let hechos = 0;
+    let total = 0;
+    for (const check of cheques) {
+      try {
+        if (accion === 'DEPOSITAR') await depositCheck(check.id, bancoId, fecha);
+        else await creditCheck(check.id, fecha);
+        hechos += 1;
+        total += check.amount;
+      } catch (err) {
+        fallidos.push(`${check.number}: ${describeCheckError(getErrorMessage(err))}`);
+      }
+    }
+    setLote(null);
+    const verbo = accion === 'DEPOSITAR' ? 'depositado' : 'acreditado';
+    const destino =
+      accion === 'DEPOSITAR' ? ` en ${banks.find((b) => b.id === bancoId)?.name ?? 'el banco'}` : '';
+    setAviso(
+      hechos > 0
+        ? `${hechos === 1 ? '1 cheque ' + verbo : `${hechos} cheques ${verbo}s`}${destino} por $ ${formatMoney(total)}.`
+        : null
     );
-    if (!ok) return;
-    run(() => creditCheck(check.id, todayLocal()));
+    setError(fallidos.length > 0 ? `No se pudo con ${fallidos.length === 1 ? 'este cheque' : 'estos cheques'}: ${fallidos.join(' · ')}` : null);
+    setSeleccion((previa) => {
+      const nueva = new Set(previa);
+      cheques.forEach((c) => nueva.delete(c.id));
+      return nueva;
+    });
+    await load();
   }
 
   function handleReject(check: ThirdPartyCheck) {
@@ -237,11 +291,11 @@ export function Checks() {
 
   function accionesDe(check: ThirdPartyCheck): AccionDeCheque[] {
     const acciones: AccionDeCheque[] = [];
-    if (canDeposit(check.status)) acciones.push({ label: 'Depositar', icon: Landmark, onClick: () => handleDeposit(check) });
+    if (canDeposit(check.status)) acciones.push({ label: 'Depositar', icon: Landmark, onClick: () => abrirLote('DEPOSITAR', [check]) });
     if (canEndorse(check.status)) {
       acciones.push({ label: 'Endosar', icon: ArrowRightLeft, onClick: () => navigate(`/tesoreria/endosar-cheque?check=${check.id}`) });
     }
-    if (canCredit(check.status)) acciones.push({ label: 'Acreditar', icon: Check, onClick: () => handleCredit(check) });
+    if (canCredit(check.status)) acciones.push({ label: 'Acreditar', icon: Check, onClick: () => abrirLote('ACREDITAR', [check]) });
     if (canReject(check.status)) acciones.push({ label: 'Rechazar', icon: Ban, onClick: () => handleReject(check), danger: true });
     if (check.status !== 'ANULADO') acciones.push({ label: 'Modificar', icon: Pencil, onClick: () => setEditando(check) });
     if (check.status === 'EN_CARTERA') {
@@ -352,10 +406,49 @@ export function Checks() {
         </div>
       </div>
 
+      {elegidos.length > 0 ? (
+        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border border-accent/40 bg-panel px-4 py-2.5 shadow-sm">
+          <span className="text-sm text-text">
+            <strong>{elegidos.length}</strong> {elegidos.length === 1 ? 'cheque tildado' : 'cheques tildados'} ·{' '}
+            <strong className="font-mono">$ {formatMoney(elegidos.reduce((s, c) => s + c.amount, 0))}</strong>
+          </span>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {paraDepositar.length > 0 && (
+              <Button onClick={() => abrirLote('DEPOSITAR', paraDepositar)} disabled={busy}>
+                <Landmark size={16} /> Depositar {paraDepositar.length}
+              </Button>
+            )}
+            {paraAcreditar.length > 0 && (
+              <Button variant="secondary" onClick={() => abrirLote('ACREDITAR', paraAcreditar)} disabled={busy}>
+                <Check size={16} /> Acreditar {paraAcreditar.length}
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => setSeleccion(new Set())} disabled={busy}>
+              Destildar
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-text-soft">
+          Para depositar o acreditar varios cheques de una vez, tildalos en la primera columna.
+        </p>
+      )}
+
       <Panel className="overflow-x-auto overflow-y-hidden">
         <table className="table-stack w-full text-left text-[15px]">
           <thead className="h-9 bg-panel-head text-[13px] font-semibold uppercase tracking-[0.06em] text-text-soft">
             <tr>
+              <th className="w-10 pl-4 pr-1 py-1">
+                <input
+                  type="checkbox"
+                  checked={todosTildados}
+                  onChange={alternarTodos}
+                  disabled={tildables.length === 0 || busy}
+                  aria-label="Tildar todos los que se pueden depositar o acreditar"
+                  title="Tildar todos los que se ven (solo en cartera o depositados)"
+                  className="h-4 w-4 accent-accent-deep"
+                />
+              </th>
               <ThOrdenable columna="N° int." orden={orden} onOrden={setOrden} className="px-4 py-1 w-20">N° int.</ThOrdenable>
               <ThOrdenable columna="Número" orden={orden} onOrden={setOrden} className="px-3 py-1 w-32">Número</ThOrdenable>
               <ThOrdenable columna="Tipo" orden={orden} onOrden={setOrden} className="px-3 py-1 w-28">Tipo</ThOrdenable>
@@ -369,12 +462,12 @@ export function Checks() {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={9} className="px-4 py-6 text-center text-text-soft">Cargando cheques…</td></tr>
+              <tr><td colSpan={10} className="px-4 py-6 text-center text-text-soft">Cargando cheques…</td></tr>
             )}
 
             {!loading && filtered.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-10 text-center text-text-soft">
+                <td colSpan={10} className="px-4 py-10 text-center text-text-soft">
                   {checks.length === 0
                     ? 'Todavía no hay cheques cargados.'
                     : 'Ningún cheque coincide con el filtro.'}
@@ -386,9 +479,27 @@ export function Checks() {
               ordenados.map((check) => {
                 const overdue = check.status === 'EN_CARTERA' && check.dueDate <= todayLocal();
                 return (
-                  <tr key={check.id} className="relative h-11 border-b border-line last:border-b-0 hover:bg-panel-alt">
-                    <td data-label="N° int." className="relative px-4 py-1">
+                  <tr
+                    key={check.id}
+                    className={cn(
+                      'relative h-11 border-b border-line last:border-b-0 hover:bg-panel-alt',
+                      seleccion.has(check.id) && 'bg-accent/5'
+                    )}
+                  >
+                    <td data-label={seLeAplicaLote(check.status) ? 'Tildar' : undefined} className="relative w-10 pl-4 pr-1 py-1">
                       <StateStrip color={CHECK_STATUS_STRIP[check.status]} />
+                      {seLeAplicaLote(check.status) && (
+                        <input
+                          type="checkbox"
+                          checked={seleccion.has(check.id)}
+                          onChange={() => alternarCheque(check.id)}
+                          disabled={busy}
+                          aria-label={`Tildar el cheque ${check.number}`}
+                          className="h-4 w-4 accent-accent-deep"
+                        />
+                      )}
+                    </td>
+                    <td data-label="N° int." className="px-4 py-1">
                       <span className="font-mono font-semibold text-accent-deep">
                         {check.numeroInterno !== null ? `#${check.numeroInterno}` : '—'}
                       </span>
@@ -476,6 +587,16 @@ export function Checks() {
         que el banco acredita, que es cuando el riesgo desaparece de verdad.
       </p>
 
+      {lote && (
+        <ConfirmarLoteModal
+          accion={lote.accion}
+          cheques={lote.cheques}
+          bancos={banks}
+          onClose={() => setLote(null)}
+          onConfirm={(fecha, bancoId) => confirmarLote(lote.accion, lote.cheques, fecha, bancoId)}
+        />
+      )}
+
       {editando && (
         <ModificarChequeModal
           check={editando}
@@ -486,6 +607,150 @@ export function Checks() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+type AccionEnLote = 'DEPOSITAR' | 'ACREDITAR';
+
+/** Solo depositar y acreditar se hacen de a varios: lo demás pide datos de cada cheque. */
+function seLeAplicaLote(status: CheckStatus): boolean {
+  return canDeposit(status) || canCredit(status);
+}
+
+/**
+ * Confirmación de un depósito o una acreditación, de uno o de varios cheques.
+ * Muestra qué cheques entran y el total, como la boleta de depósito.
+ */
+function ConfirmarLoteModal({
+  accion,
+  cheques,
+  bancos,
+  onClose,
+  onConfirm,
+}: {
+  accion: AccionEnLote;
+  cheques: ThirdPartyCheck[];
+  bancos: PaymentMethod[];
+  onClose: () => void;
+  onConfirm: (fecha: string, bancoId: string) => Promise<void>;
+}) {
+  const depositar = accion === 'DEPOSITAR';
+  const [fecha, setFecha] = React.useState(todayLocal());
+  const [bancoId, setBancoId] = React.useState(bancos.length === 1 ? bancos[0].id : '');
+  const [procesando, setProcesando] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const total = cheques.reduce((s, c) => s + c.amount, 0);
+
+  // Al acreditar, la plata entra en la cuenta donde se depositó cada uno.
+  const porCuenta = React.useMemo(() => {
+    const mapa = new Map<string, number>();
+    cheques.forEach((c) => {
+      const cuenta = c.depositedToName ?? 'el banco';
+      mapa.set(cuenta, (mapa.get(cuenta) ?? 0) + c.amount);
+    });
+    return [...mapa.entries()];
+  }, [cheques]);
+
+  async function confirmar(e: React.FormEvent) {
+    e.preventDefault();
+    if (depositar && !bancoId) {
+      setError('Elegí la cuenta donde se depositan.');
+      return;
+    }
+    if (!fecha) {
+      setError('Indicá la fecha.');
+      return;
+    }
+    setProcesando(true);
+    setError(null);
+    await onConfirm(fecha, bancoId);
+  }
+
+  const titulo = depositar
+    ? cheques.length === 1 ? `Depositar el cheque ${cheques[0].number}` : `Depositar ${cheques.length} cheques`
+    : cheques.length === 1 ? `Acreditar el cheque ${cheques[0].number}` : `Acreditar ${cheques.length} cheques`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <Panel className="max-h-[90vh] w-full max-w-xl overflow-y-auto p-5">
+        <form onSubmit={confirmar} className="space-y-4">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-text">{titulo}</h3>
+          {error && <div className="border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger">{error}</div>}
+
+          <div className="max-h-64 overflow-y-auto border border-line">
+            <table className="w-full text-left text-[14px]">
+              <tbody>
+                {cheques.map((c) => (
+                  <tr key={c.id} className="border-b border-line last:border-b-0">
+                    <td className="px-3 py-1.5 font-mono text-accent-deep">
+                      {c.numeroInterno !== null ? `#${c.numeroInterno}` : '—'}
+                    </td>
+                    <td className="px-3 py-1.5 font-mono">{c.number}</td>
+                    <td className="px-3 py-1.5 text-text-soft">{c.bankName}</td>
+                    <td className="px-3 py-1.5 text-text-soft">{formatDate(c.dueDate)}</td>
+                    <td className="px-3 py-1.5 text-right font-semibold">$ {formatMoney(c.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-line-strong bg-panel-head">
+                  <td colSpan={4} className="px-3 py-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-text-soft">
+                    Total
+                  </td>
+                  <td className="px-3 py-1.5 text-right font-mono font-semibold">$ {formatMoney(total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {depositar && (
+              <label className={labelClass}>
+                Cuenta
+                <select value={bancoId} onChange={(e) => setBancoId(e.target.value)} className={inputClass}>
+                  {bancos.length !== 1 && <option value="">Elegí la cuenta…</option>}
+                  {bancos.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className={labelClass}>
+              {depositar ? 'Fecha del depósito' : 'Fecha de acreditación'}
+              <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={inputClass} />
+            </label>
+          </div>
+
+          <p className="text-[12px] text-text-soft">
+            {depositar ? (
+              'El depósito no mueve plata todavía: los cheques siguen en la cartera hasta que el banco los acredite. ' +
+              'Cuando el banco los acredite, tildalos de nuevo y elegí Acreditar.'
+            ) : (
+              <>
+                Acá sí entra la plata: sale de la cartera y entra en{' '}
+                {porCuenta.map(([cuenta, importe], i) => (
+                  <React.Fragment key={cuenta}>
+                    {i > 0 && (i === porCuenta.length - 1 ? ' y ' : ', ')}
+                    <strong>{cuenta}</strong>
+                    {porCuenta.length > 1 && ` ($ ${formatMoney(importe)})`}
+                  </React.Fragment>
+                ))}
+                .
+              </>
+            )}
+          </p>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={procesando}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={procesando}>
+              {procesando ? 'Procesando…' : depositar ? 'Depositar' : 'Acreditar'}
+            </Button>
+          </div>
+        </form>
+      </Panel>
     </div>
   );
 }
