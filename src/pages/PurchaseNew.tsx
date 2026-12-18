@@ -660,8 +660,9 @@ Registralo desde Pagos.`
             onInvoiceChange={(factura) => {
               setCreditsInvoiceId(factura?.id ?? '');
               setFacturaAcreditada(factura);
-              // Con notas de crédito previas ya no puede ser total.
-              if (factura && factura.acreditado > 0) setModoNC('PARCIAL');
+              // Con notas de crédito previas ya no puede ser total, ni si es
+              // una factura de artículos acreditada desde conceptos.
+              if (factura && (factura.acreditado > 0 || factura.kind !== kind)) setModoNC('PARCIAL');
             }}
             modo={modoNC}
             onModoChange={setModoNC}

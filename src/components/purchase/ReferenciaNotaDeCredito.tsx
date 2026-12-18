@@ -59,7 +59,10 @@ export function ReferenciaNotaDeCredito({
     fetchFacturasAcreditables(supplierId)
       .then((todas) => {
         if (cancelled) return;
-        const delTipo = todas.filter((f) => f.kind === kind);
+        // Una NC de conceptos (descuento por pronto pago, bonificación, ajuste)
+        // puede acreditar una factura de artículos: el descuento no son
+        // artículos. Al revés no: no se devuelven artículos de un servicio.
+        const delTipo = kind === 'CONCEPTOS' ? todas : todas.filter((f) => f.kind === kind);
         setFacturas(delTipo);
         // Llegó con la factura ya elegida (desde su ficha): se completan sus datos.
         if (invoiceId) onInvoiceChange(delTipo.find((f) => f.id === invoiceId) ?? null);
@@ -71,8 +74,11 @@ export function ReferenciaNotaDeCredito({
 
   const factura = facturas.find((f) => f.id === invoiceId) ?? null;
   const pendiente = factura ? pendienteDeAcreditar(factura) : 0;
+  // Una factura de artículos acreditada desde conceptos: sus renglones no
+  // sirven acá, así que ni total (es una copia) ni copiar renglones.
+  const mismoTipo = !!factura && factura.kind === kind;
   // Una total no se puede hacer si ya hay parciales: lo que queda va como parcial.
-  const totalPosible = !!factura && factura.acreditado === 0;
+  const totalPosible = mismoTipo && factura.acreditado === 0;
   const seExcede = !!factura && modo !== 'TOTAL' && totalNota > pendiente + 0.01;
 
   return (
@@ -106,6 +112,7 @@ export function ReferenciaNotaDeCredito({
               return (
                 <option key={f.id} value={f.id} disabled={queda <= 0}>
                   {f.letter} {f.fullNumber} · {formatDate(f.issueDate)} · $ {formatMoney(f.totalAmount)}
+                  {f.kind !== kind && ' · artículos'}
                   {queda <= 0 ? ' · ya acreditada entera' : f.acreditado > 0 ? ` · queda $ ${formatMoney(queda)}` : ''}
                 </option>
               );
@@ -138,7 +145,9 @@ export function ReferenciaNotaDeCredito({
                   <span className="block text-[12px] text-text-soft">
                     {totalPosible
                       ? 'Cancela la factura completa: se copia tal cual, al centavo.'
-                      : 'Ya tiene notas de crédito parciales: lo que queda va como parcial.'}
+                      : !mismoTipo
+                        ? 'Es una factura de artículos: la nota de crédito total se carga desde Artículos.'
+                        : 'Ya tiene notas de crédito parciales: lo que queda va como parcial.'}
                   </span>
                 </span>
               </label>
@@ -159,7 +168,7 @@ export function ReferenciaNotaDeCredito({
             </div>
           )}
 
-          {modo === 'PARCIAL' && onCopiarRenglones && (
+          {modo === 'PARCIAL' && onCopiarRenglones && mismoTipo && (
             <Button type="button" variant="ghost" onClick={onCopiarRenglones} className="px-3">
               <Copy size={15} /> Copiar los renglones de la factura
             </Button>
