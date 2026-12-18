@@ -400,6 +400,18 @@ export function PaymentOrderNew() {
     setDraftAmount(0);
   }
 
+  /**
+   * Agrega el saldo a favor como valor de la orden: lo que queda disponible,
+   * sin pasarse de lo que falta pagar (si sobrara, volvería a quedar a cuenta).
+   */
+  function handleUsarSaldoAFavor() {
+    const disponible = round2(credit - creditUsed);
+    const faltaPagar = round2(totalApplied - totalValues);
+    const importe = Math.min(disponible, faltaPagar);
+    if (importe <= 0) return;
+    setValues((current) => [...current, { key: nextKey++, kind: 'SALDO_A_FAVOR', amount: importe }]);
+  }
+
   function handleToggleCheck(checkId: string) {
     setSelectedCheckIds((current) => {
       const next = new Set(current);
@@ -1067,6 +1079,15 @@ export function PaymentOrderNew() {
 
         {supplierId && <SaldoACancelar aPagar={totalApplied} cargado={totalValues} />}
 
+        {supplierId && credit > 0 && (
+          <SaldoAFavorAviso
+            credito={credit}
+            usado={creditUsed}
+            faltaPagar={round2(totalApplied - totalValues)}
+            onUsar={handleUsarSaldoAFavor}
+          />
+        )}
+
         <div className="mb-4 flex flex-col gap-2 border border-line bg-panel-alt p-3 sm:flex-row sm:items-end">
           <label className={cn(labelClass, 'sm:flex-1')}>
             Medio
@@ -1301,6 +1322,46 @@ export function PaymentOrderNew() {
             handleSelectMedio(`medio:${m.id}`);
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/**
+ * El saldo a favor con el proveedor, a la vista en Medios de pago y con un
+ * botón para aplicarlo. Antes solo figuraba como una opción más del
+ * desplegable y una línea chica bajo el proveedor, y pasaba desapercibido.
+ */
+function SaldoAFavorAviso({
+  credito,
+  usado,
+  faltaPagar,
+  onUsar,
+}: {
+  credito: number;
+  usado: number;
+  faltaPagar: number;
+  onUsar: () => void;
+}) {
+  const disponible = round2(credito - usado);
+  const aUsar = Math.min(disponible, faltaPagar);
+  return (
+    <div className="mb-4 flex flex-col gap-2 border border-state-done/40 bg-panel px-3 py-2.5 sm:flex-row sm:items-center">
+      <div className="text-[15px] text-text">
+        <span className="font-semibold text-state-done">Saldo a favor con este proveedor: $ {formatMoney(credito)}</span>
+        {usado > 0 && (
+          <span className="block text-[13px] text-text-soft">
+            Usado en esta orden: $ {formatMoney(usado)} · queda disponible $ {formatMoney(Math.max(0, disponible))}
+          </span>
+        )}
+        {disponible > 0 && faltaPagar <= 0 && usado === 0 && (
+          <span className="block text-[13px] text-text-soft">Tildá las facturas a cancelar y después aplicalo.</span>
+        )}
+      </div>
+      {disponible > 0 && (
+        <Button type="button" variant="secondary" onClick={onUsar} disabled={aUsar <= 0} className="px-3 sm:ml-auto">
+          <Plus size={15} /> {aUsar > 0 ? `Usar $ ${formatMoney(aUsar)}` : 'Usar saldo a favor'}
+        </Button>
       )}
     </div>
   );
