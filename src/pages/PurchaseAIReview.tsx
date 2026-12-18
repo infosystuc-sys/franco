@@ -960,7 +960,6 @@ export function PurchaseAIReview() {
   const canSave =
     !!supplierId && salesPoint.trim() !== '' && Number(salesPoint) >= 0 &&
     Number(number) > 0 && !!issueDate && !!dueDate &&
-    (docType !== 'NOTA_CREDITO' || !!creditsInvoiceId) &&
     (!esContado || !!medioDePagoId) &&
     lines.length > 0 && !missingVat && !missingDescription && totals.total > 0 &&
     unmatchedArticleLines === 0 && !saving;

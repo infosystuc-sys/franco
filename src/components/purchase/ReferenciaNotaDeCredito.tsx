@@ -17,8 +17,8 @@ export type ModoNotaDeCredito = 'TOTAL' | 'PARCIAL';
 
 /**
  * La factura a la que acredita una nota de crédito de compra, y si la acredita
- * entera o en parte. Toda NC se carga contra una factura: al guardarse se
- * aplica sola contra lo que esa factura debe.
+ * entera o en parte. Con factura, al guardarse se aplica sola contra lo que
+ * esa factura debe; sin factura, queda entera a cuenta del proveedor.
  *
  * Sin `onModoChange` no se ofrece elegir: la NC es por lo que digan sus
  * renglones (la revisión de la IA, donde los renglones salen del papel).
@@ -94,19 +94,18 @@ export function ReferenciaNotaDeCredito({
       ) : error ? (
         <p className="text-sm text-danger">{error}</p>
       ) : facturas.length === 0 ? (
-        <p className="text-sm text-danger">
-          Este proveedor no tiene facturas cargadas para acreditar. La nota de crédito siempre va contra una factura:
-          cargá primero la factura.
+        <p className="text-sm text-text-soft">
+          Este proveedor no tiene facturas para acreditar: la nota de crédito queda entera a cuenta.
         </p>
       ) : (
         <label className={labelClass}>
-          Factura *
+          Factura
           <select
             value={invoiceId}
             onChange={(e) => onInvoiceChange(facturas.find((f) => f.id === e.target.value) ?? null)}
-            className={cn(inputClass, 'bg-panel font-mono', !invoiceId && 'field-required')}
+            className={cn(inputClass, 'bg-panel font-mono')}
           >
-            <option value="">Elegí la factura…</option>
+            <option value="">Sin factura: queda a cuenta</option>
             {facturas.map((f) => {
               const queda = pendienteDeAcreditar(f);
               return (
@@ -119,6 +118,13 @@ export function ReferenciaNotaDeCredito({
             })}
           </select>
         </label>
+      )}
+
+      {supplierId && !loading && !error && !factura && facturas.length > 0 && (
+        <p className="text-[13px] text-text-soft">
+          Sin factura, la nota de crédito queda entera a cuenta del proveedor: se descuenta después en Pagos, o se
+          vincula con una NC provisoria.
+        </p>
       )}
 
       {factura && (

@@ -341,7 +341,6 @@ function CargaDeCompra() {
     (esNCTotal || !!dueDate);
   const canSave =
     encabezadoCompleto &&
-    (!esNC || !!creditsInvoiceId) &&
     (!esContado || !!medioDePagoId) &&
     (esNCTotal ||
       (lines.length > 0 && !missingVat && !missingDescription && totals.total > 0)) &&
