@@ -33,7 +33,7 @@ import {
 } from '@/src/lib/invoices';
 import { pedirCaeAlEmitir } from '@/src/lib/arcaFacturacion';
 import { fetchPaymentMethods, type PaymentMethod } from '@/src/lib/paymentMethods';
-import { describeReceiptError, fetchChequesDelRecibo, saveReceipt, type ChequeCargado } from '@/src/lib/receipts';
+import { describeReceiptError, fetchChequesDelRecibo, imputarSaldoAFavor, saveReceipt, type ChequeCargado } from '@/src/lib/receipts';
 import {
   Blocked,
   FieldBox,
@@ -53,7 +53,6 @@ import { SelectorDeSector, sectorPorDefecto } from '@/src/components/SelectorDeS
 import { ActualizarClienteArca } from '@/src/components/ActualizarClienteArca';
 import {
   SaldoDelClienteAlFacturar,
-  reciboAlEmitir,
   saldoAImputar,
   useSaldoDelCliente,
 } from '@/src/components/SaldoDelClienteAlFacturar';
@@ -335,17 +334,26 @@ export function InvoiceNewFree() {
         return;
       }
 
-      // En contado se cobra todo; en cuenta corriente, solo si se imputó
-      // saldo a favor. Las dos cosas van en un mismo recibo.
-      const recibo = reciboAlEmitir(
-        totals.total, isCash, imputado, aCobrar > 0 ? valoresDelCobro(pagosEfectivos, checkDrafts) : []
-      );
-      if (recibo) {
+      // El saldo a favor se aplica con el recibo que ya existe: no se registra
+      // otro, porque la plata entró una sola vez.
+      if (imputado > 0) {
+        try {
+          await imputarSaldoAFavor(issued.id, imputado);
+        } catch (saldoErr) {
+          window.alert(
+            `La factura ${issued.fullNumber} se emitió, pero no se pudo imputar el saldo a favor: ` +
+              `${describeReceiptError(getErrorMessage(saldoErr))}\n\nImputalo a mano desde Imputaciones.`
+          );
+        }
+      }
+
+      // En contado, el recibo es por lo que se cobra ahora.
+      if (isCash && aCobrar > 0) {
         try {
           const guardado = await saveReceipt(
-            { customerId: customer.id, receiptDate: toDateString(new Date()), notes: recibo.notas },
-            [{ invoiceId: issued.id, amount: recibo.monto }],
-            recibo.valores
+            { customerId: customer.id, receiptDate: toDateString(new Date()), notes: 'Factura de contado' },
+            [{ invoiceId: issued.id, amount: aCobrar }],
+            valoresDelCobro(pagosEfectivos, checkDrafts)
           );
           // El número interno de los cheques se ve acá, no en el listado.
           const cheques = await fetchChequesDelRecibo(guardado.id);
@@ -355,9 +363,8 @@ export function InvoiceNewFree() {
           }
         } catch (receiptErr) {
           window.alert(
-            `La factura ${issued.fullNumber} se emitió, pero ` +
-              (isCash ? 'el cobro automático falló' : 'no se pudo imputar el saldo a favor') +
-              `: ${describeReceiptError(getErrorMessage(receiptErr))}\n\nRegistralo a mano desde Cobranzas.`
+            `La factura ${issued.fullNumber} se emitió, pero el cobro automático falló: ` +
+              `${describeReceiptError(getErrorMessage(receiptErr))}\n\nRegistralo a mano desde Cobranzas.`
           );
         }
       }

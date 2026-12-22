@@ -1,16 +1,17 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { cn, formatMoney } from '@/src/lib/utils';
-import { fetchSaldoDelCliente, type ValueInput } from '@/src/lib/receipts';
+import { fetchSaldoDelCliente } from '@/src/lib/receipts';
 
 /**
  * La cuenta del cliente al momento de facturar.
  *
  * Si dejó plata a cuenta de una orden, el que la factura tiene que verlo sin
- * salir a la cuenta corriente, y poder imputarla en la misma factura. Imputar
- * es lo mismo que hace Cobranzas con el valor "Saldo a favor": al emitir se
- * registra un recibo que cancela la factura con ese saldo, sin plata nueva y
- * sin pasar por ninguna caja. En contado, el saldo es un medio más del cobro.
+ * salir a la cuenta corriente, y poder imputarla en la misma factura. Al emitir
+ * se aplica a la factura el recibo (o la nota de crédito) que el cliente ya
+ * tenía a cuenta: no se registra otro recibo, porque no entró plata nueva y
+ * dos recibos por la misma plata parecían dos cobros. En contado, el recibo
+ * que se registra es solo por lo que se cobra en el momento.
  */
 
 export interface SaldoDelCliente {
@@ -45,31 +46,6 @@ export function saldoAImputar(
   if (!saldo || !imputar || saldo.aFavor <= 0 || total <= 0) return 0;
   const tope = Math.min(saldo.aFavor, total);
   return round2(Math.max(0, Math.min(monto ?? tope, tope)));
-}
-
-/**
- * El recibo que se registra al emitir, si hace falta uno: en contado, todo
- * el total con los medios más el saldo imputado; en cuenta corriente, solo el
- * saldo imputado (el resto queda debiendo).
- */
-export function reciboAlEmitir(
-  total: number,
-  contado: boolean,
-  imputado: number,
-  valoresDelContado: ValueInput[]
-): { monto: number; valores: ValueInput[]; notas: string } | null {
-  const valores: ValueInput[] = [
-    ...(imputado > 0 ? [{ kind: 'SALDO_A_FAVOR' as const, amount: imputado }] : []),
-    ...(contado ? valoresDelContado : []),
-  ];
-  if (valores.length === 0) return null;
-  return {
-    monto: contado ? total : imputado,
-    valores,
-    notas: contado
-      ? imputado > 0 ? 'Factura de contado, con saldo a favor' : 'Factura de contado'
-      : 'Saldo a favor imputado al emitir la factura',
-  };
 }
 
 export function SaldoDelClienteAlFacturar({

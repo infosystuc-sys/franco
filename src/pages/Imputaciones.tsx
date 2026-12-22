@@ -17,6 +17,7 @@ import {
   type Credito,
   type CuentaDeLaParte,
 } from '@/src/lib/imputaciones';
+import { fetchCustomerCredit } from '@/src/lib/receipts';
 import { labelClass, inputClass } from '@/src/components/FiscalFields';
 import { ClienteCombobox } from '@/src/components/ClienteCombobox';
 
@@ -40,6 +41,8 @@ export function Imputaciones() {
   const [parteId, setParteId] = React.useState('');
   const [cuenta, setCuenta] = React.useState<CuentaDeLaParte | null>(null);
   const [creditos, setCreditos] = React.useState<Credito[]>([]);
+  /** Saldo a favor que ya se usó en otros recibos: figura sin imputar, pero no está libre. */
+  const [yaUsado, setYaUsado] = React.useState(0);
   const [elegido, setElegido] = React.useState<string | null>(null);
   const [motivo, setMotivo] = React.useState('');
   const [historial, setHistorial] = React.useState<CambioDeImputacion[]>([]);
@@ -66,7 +69,16 @@ export function Imputaciones() {
     setError(null);
     setAviso(null);
     try {
+      setYaUsado(0);
       const data = await fetchCuenta(c, id);
+      if (c === 'VENTAS') {
+        const disponible = await fetchCustomerCredit(id);
+        const sinImputar = data.creditos.reduce(
+          (s, x) => s + x.totalAmount - x.allocations.reduce((t, a) => t + a.amount, 0),
+          0
+        );
+        setYaUsado(Math.max(0, round2(sinImputar - disponible)));
+      }
       setCuenta(data);
       setCreditos(data.creditos.map((x) => ({ ...x, allocations: [...x.allocations] })));
       setElegido(data.creditos[0]?.id ?? null);
@@ -218,6 +230,14 @@ export function Imputaciones() {
               {esVentas
                 ? 'Este cliente no tiene recibos ni notas de crédito para imputar.'
                 : 'Este proveedor no tiene órdenes de pago para imputar.'}
+            </p>
+          )}
+
+          {esVentas && yaUsado > 0 && (
+            <p className="flex items-start gap-2 rounded-md border border-line bg-panel-head px-4 py-3 text-sm">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-text-soft" />
+              De lo que figura sin imputar, $ {formatMoney(yaUsado)} ya se usaron como saldo a favor en otro
+              recibo o se devolvieron como vuelto: no se pueden volver a imputar.
             </p>
           )}
 

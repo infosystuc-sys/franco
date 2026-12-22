@@ -877,6 +877,12 @@ export function describeInvoiceError(message: string): string {
   if (message.includes('invoices_una_activa_por_ot')) {
     return 'Esta orden ya tiene una factura emitida. Actualizá la pantalla para verla.';
   }
+  if (message.includes('tiene cobros imputados')) {
+    return (
+      message +
+      ' Si se pagó con saldo a favor, sacá la imputación desde Imputaciones y no anules el recibo: esa plata sí entró.'
+    );
+  }
   // PostgREST avisa de una tabla inexistente con "schema cache"; Postgres,
   // con "relation ... does not exist". Los dos significan lo mismo acá.
   if (

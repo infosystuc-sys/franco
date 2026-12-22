@@ -315,6 +315,16 @@ export async function fetchCustomerCredit(customerId: string): Promise<number> {
   return Number(data ?? 0);
 }
 
+/**
+ * Aplica a una factura lo que el cliente ya tiene a cuenta (recibos y notas de
+ * crédito, del más viejo al más nuevo). No registra un recibo: la plata ya
+ * entró con el suyo.
+ */
+export async function imputarSaldoAFavor(invoiceId: string, monto: number): Promise<void> {
+  const { error } = await supabase.rpc('imputar_saldo_a_favor', { p_invoice_id: invoiceId, p_monto: monto });
+  if (error) throw error;
+}
+
 // ===========================================================================
 // Escritura
 // ===========================================================================
@@ -453,6 +463,9 @@ export function describeReceiptError(message: string): string {
   }
   if (message.includes('third_party_checks_sin_duplicados')) {
     return 'Ese cheque ya está cargado: mismo número y mismo banco.';
+  }
+  if (message.includes('imputar_saldo_a_favor')) {
+    return 'Falta aplicar la migración 20261222_saldo_a_favor_sin_recibo_duplicado.sql en la base.';
   }
   if (message.includes('schema cache') || message.includes('does not exist')) {
     return 'Falta aplicar la migración de cobranzas en la base (supabase/receipts.sql).';

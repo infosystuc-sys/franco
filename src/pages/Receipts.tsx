@@ -40,7 +40,15 @@ const COLUMNAS: ColumnaListado<Receipt>[] = [
   },
   {
     label: 'Estado',
-    valor: (f) => (f.status === 'ANULADO' ? 'Anulado' : f.saldoInicial ? 'Saldo inicial' : 'Emitido'),
+    valor: (f) =>
+      f.status === 'ANULADO'
+        ? 'Anulado'
+        : f.saldoInicial
+          ? 'Saldo inicial'
+          : // No es un cobro nuevo: usa plata que entró con otro recibo.
+            f.values.length > 0 && f.values.every((v) => v.kind === 'SALDO_A_FAVOR')
+            ? 'Usa saldo a favor'
+            : 'Emitido',
   },
 ];
 
