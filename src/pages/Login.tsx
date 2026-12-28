@@ -37,7 +37,14 @@ export function Login() {
       email: resolveLoginEmail(usuario),
       password,
     });
-    if (error) setError(error.message);
+    if (error) {
+      // Auth lo devuelve así cuando la persona fue desactivada o eliminada.
+      setError(
+        /banned/i.test(error.message)
+          ? 'Tu usuario está desactivado. Consultá con quien administra el sistema.'
+          : error.message
+      );
+    }
     setSubmitting(false);
   }
 

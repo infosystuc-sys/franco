@@ -266,7 +266,7 @@ function MecanicoModal({
         </label>
         <label className="flex items-center gap-2 text-sm text-text">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="h-4 w-4 accent-accent-deep" />
-          Activo (se puede elegir en las órdenes)
+          Activo (se puede elegir en las órdenes{mecanico?.profileId ? '; si lo desmarcás, tampoco puede ingresar al sistema' : ''})
         </label>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancelar</Button>

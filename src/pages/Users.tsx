@@ -84,7 +84,10 @@ export function Users() {
   }, [employees, search]);
 
   async function handleDelete(employee: Employee) {
-    if (!window.confirm(`¿Eliminar a "${employee.name}"?`)) return;
+    const aviso = employee.profileId
+      ? ' Su usuario deja de poder ingresar y no se puede reactivar desde acá. Si puede volver, desactivalo en lugar de eliminarlo.'
+      : '';
+    if (!window.confirm(`¿Eliminar a "${employee.name}"?${aviso}`)) return;
     setError(null);
     try {
       await deleteEmployee(employee.id);
@@ -618,8 +621,13 @@ function UserModal({
               onChange={(e) => patch({ active: e.target.checked })}
               className="w-4 h-4 accent-accent-deep"
             />
-            Activo (disponible para asignar a órdenes de trabajo)
+            Activo (puede ingresar al sistema y recibir órdenes de trabajo)
           </label>
+          {hasAccess && !form.active && (
+            <p className="text-xs text-danger">
+              Al guardar se le corta el ingreso, aunque tenga el sistema abierto. Para devolvérselo, volvé a marcar Activo.
+            </p>
+          )}
 
           {!employee && (
             <div className="border-t border-line pt-4 space-y-3">
