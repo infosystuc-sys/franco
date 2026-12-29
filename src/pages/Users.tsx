@@ -18,6 +18,7 @@ import {
   updateEmployee,
   CARGO_LABELS,
   CARGOS,
+  PASSWORD_INICIAL,
   WORKPLACES,
   type Cargo,
   type Employee,
@@ -452,7 +453,7 @@ function UserModal({
       // acaba de crear, para que el "Guardar" del modal no los pise.
       setCargoDraft(accessCargo);
       setWorkplaceDraft(accessCargo === 'operario' ? (accessWorkplace || '') : '');
-      setAccessSuccess(`Usuario creado: ${usuario} / contraseña inicial 1234. Se la pide cambiar en el primer ingreso.`);
+      setAccessSuccess(`Usuario creado: ${usuario} / contraseña inicial ${PASSWORD_INICIAL}. Se la pide cambiar en el primer ingreso.`);
       onAccessChanged();
     } catch (err) {
       setAccessError(getErrorMessage(err));
@@ -534,7 +535,7 @@ function UserModal({
             aviso = ` OJO: no se pudieron guardar sus módulos (${getErrorMessage(err)}): por ahora entra a todo. Editalo para elegirlos.`;
           }
         }
-        setCreatedSummary(`Usuario creado: ${usuario} / contraseña inicial 1234. Anotalo — se lo tenés que dar al empleado, y se la va a pedir cambiar en el primer ingreso.${aviso}`);
+        setCreatedSummary(`Usuario creado: ${usuario} / contraseña inicial ${PASSWORD_INICIAL}. Anotalo — se lo tenés que dar al empleado, y se la va a pedir cambiar en el primer ingreso.${aviso}`);
       }
     } catch (err) {
       setError(describeEmployeeError(getErrorMessage(err)));
@@ -649,7 +650,7 @@ function UserModal({
                 />
               )}
               <p className="text-[12px] font-normal normal-case text-text-soft">
-                El usuario y la contraseña inicial (1234) los arma el sistema. Se muestran al terminar de crear.
+                El usuario y la contraseña inicial ({PASSWORD_INICIAL}) los arma el sistema. Se muestran al terminar de crear.
               </p>
             </div>
           )}

@@ -11,7 +11,7 @@ interface AuthState {
   /** Módulos habilitados para un admin: null es todo el sistema. Ver profiles.modulos. */
   modulos: Modulos;
   /** Permiso de pantalla: ver el listado histórico de comprobantes (Facturación, Cobranzas, Pagos, Compras, Tesorería). No es una guarda de datos, ver profiles-can-view-history.sql. */
-  /** true hasta que el usuario cambie la contraseña inicial (1234) que se le asigna al crearlo. */
+  /** true hasta que el usuario cambie la contraseña inicial que se le asigna al crearlo. */
   mustChangePassword: boolean;
   /** Confirma el cambio de contraseña ya hecho: apaga el flag en la base y en el estado local. */
   markPasswordChanged: () => Promise<void>;

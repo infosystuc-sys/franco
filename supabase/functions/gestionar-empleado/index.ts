@@ -71,8 +71,13 @@ async function verificarAdmin(req: Request): Promise<Autorizacion> {
   return perfil.role === 'admin' ? { estado: 'admin', userId: user.id } : { estado: 'sin-permiso' };
 }
 
-/** Contraseña inicial única para todo alta: se obliga a cambiarla en el primer login (profiles.must_change_password). */
-const PASSWORD_INICIAL = '1234';
+/**
+ * Contraseña inicial única para todo alta: se obliga a cambiarla en el primer
+ * login (profiles.must_change_password). Supabase Auth exige 6 caracteres como
+ * mínimo: con una más corta rechaza el alta. Si cambia, cambiar también
+ * PASSWORD_INICIAL en src/lib/employees.ts, que es la que se muestra en pantalla.
+ */
+const PASSWORD_INICIAL = '123456';
 
 /** Sin tildes ni ñ ni espacios: lo que puede llevar el usuario de login. */
 function normalizar(s: string): string {
@@ -163,7 +168,7 @@ function leerDatosAcceso(body: Record<string, unknown>): DatosAcceso | { error: 
 /**
  * Crea el usuario de Auth para un empleado que ya existe (sin acceso
  * todavía) y lo deja listo: perfil con el cargo elegido, contraseña inicial
- * 1234, obligado a cambiarla en el primer login. Si algo falla a mitad de
+ * 123456, obligado a cambiarla en el primer login. Si algo falla a mitad de
  * camino, deshace lo que ya se llegó a crear — no debe quedar ni un usuario
  * de Auth huérfano ni un empleado a medio vincular.
  */

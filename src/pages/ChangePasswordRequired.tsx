@@ -6,7 +6,7 @@ import { getErrorMessage } from '@/src/lib/workOrders';
 
 /**
  * Pantalla obligatoria antes de entrar a cualquier otra parte de la app: se
- * muestra cuando el usuario todavía tiene la contraseña inicial (1234) que
+ * muestra cuando el usuario todavía tiene la contraseña inicial que
  * se le asigna al crearlo. No hay forma de saltearla más que cerrar sesión.
  */
 export function ChangePasswordRequired() {

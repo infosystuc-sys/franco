@@ -199,6 +199,12 @@ export async function deleteEmployee(id: string): Promise<void> {
 }
 
 /**
+ * La contraseña con la que nace todo usuario, para mostrarla en pantalla. La que
+ * vale es la de la Edge Function gestionar-empleado: tienen que ser iguales.
+ */
+export const PASSWORD_INICIAL = '123456';
+
+/**
  * Alta en un solo paso: crea el usuario y le da acceso al sistema en el
  * mismo llamado. Usuario y contraseña inicial los arma el servidor (ver
  * gestionar-empleado) — acá solo se manda lo que el admin eligió.
